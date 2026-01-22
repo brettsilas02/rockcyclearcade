@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rock Cycle Arcade - Clover, SC</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Firebase SDKs (Compat version for easier standalone HTML usage) -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #291d18;
+            color: #fcd34d;
+            user-select: none;
+            overflow: hidden;
+            touch-action: none; /* Prevents scrolling on mobile while playing */
+        }
+        
+        /* Custom scrollbar for terminals */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1c100b; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #78350f; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9a3412; 
+        }
+
+        .animate-pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .7; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        
+        // Simplified Icon Wrapper
+        const Icon = ({ name, ...props }) => {
+            const LucideIcon = lucide[name];
+            if (!LucideIcon) return null;
+            return <LucideIcon {...props} />;
+        };
+
+        /* -------------------------------------------------------------------------- */
+        /* FIREBASE CONFIGURATION - REPLACE WITH YOUR OWN KEYS FOR GITHUB             */
+        /* -------------------------------------------------------------------------- */
+        
+        // TODO: Replace this object with your actual Firebase project config
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY_HERE",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        let auth, db;
+        try {
+            if (firebase.apps.length === 0) {
+                firebase.initializeApp(firebaseConfig);
+            }
+            auth = firebase.auth();
+            db = firebase.firestore();
+        } catch (error) {
+            console.warn("Firebase not configured. Scores will not save.", error);
+        }
+
+        const QUESTION_BANK = [
+            // --- SEDIMENTARY & SURFACE PROCESSES ---
+            { q: "According to the rock cycle, what must happen to ANY rock before it becomes sedimentary?", a: "It must be weathered and eroded", opts: ["It must melt", "It must be pressurized", "It must be crystallized"], exp: "Sedimentary rocks start as broken pieces (sediment)." },
+            { q: "In sedimentary rock formation, what step happens immediately after deposition?", a: "Compaction", opts: ["Weathering", "Transportation", "Melting"], exp: "Layers squeeze down (compaction) after settling." },
+            { q: "Which process acts as the 'glue' holding sedimentary rocks together?", a: "Cementation", opts: ["Erosion", "Foliation", "Subduction"], exp: "Minerals crystallize between grains to glue them." },
+            { q: "Which of these is NOT a major agent of erosion?", a: "Sunlight", opts: ["Wind", "Water", "Ice"], exp: "Sunlight is energy, not a physical force that moves rock." },
+            { q: "The process of 'Deposition' refers to...", a: "Sediment settling or dropping", opts: ["Breaking rocks", "Moving rocks", "Gluing rocks"], exp: "When wind/water slows, sediment drops." },
+            { q: "Which rock type is most likely to contain fossils?", a: "Sedimentary", opts: ["Igneous", "Metamorphic", "Magma"], exp: "Fossils survive in layers; heat destroys them in other rocks." },
+            { q: "Sandstone is an example of which type of rock?", a: "Sedimentary", opts: ["Igneous", "Metamorphic", "Mineral"], exp: "It is made of sand grains cemented together." },
+            { q: "What force is primarily responsible for pulling sediment down to the bottom of a lake?", a: "Gravity", opts: ["Magnetism", "Friction", "Heat"], exp: "Gravity settles sediment into layers." },
+            { q: "True or False: Weathering is the movement of rock particles.", a: "False", opts: ["True"], exp: "Weathering breaks rock; Erosion moves it." },
+            { q: "Coal is a sedimentary rock made primarily from...", a: "Ancient plant remains", opts: ["Sand and pebbles", "Lava cooling", "Sea shells"], exp: "Coal forms from compressed organic plant matter." },
+            { q: "If you find a rock with sea shells on top of a mountain, what does that tell you?", a: "The mountain was once underwater", opts: ["Someone carried them there", "Birds dropped them", "Sea levels rose 10 miles"], exp: "Uplift pushes sea floor rocks up to form mountains." },
+            { q: "The breakdown of rocks by plant roots growing into cracks is called...", a: "Physical Weathering", opts: ["Chemical Weathering", "Erosion", "Deposition"], exp: "The roots physically force the rock apart." },
+            { q: "A rock made of large, rounded pebbles cemented together is called...", a: "Conglomerate", opts: ["Shale", "Sandstone", "Granite"], exp: "Conglomerate is a sedimentary rock with coarse grains." },
+            { q: "Which sedimentary rock is formed from compacted mud and clay?", a: "Shale", opts: ["Conglomerate", "Sandstone", "Limestone"], exp: "Shale has very fine grains." },
+            { q: "The process of turning loose sediment into solid rock is generally called...", a: "Lithification", opts: ["Metamorphism", "Subduction", "Melting"], exp: "Lithos = Rock. It includes compaction and cementation." },
+            { q: "A river delta is an example of which geological process?", a: "Deposition", opts: ["Erosion", "Weathering", "Melting"], exp: "The river slows down and drops its sediment." },
+            { q: "Acid rain dissolving limestone is an example of...", a: "Chemical Weathering", opts: ["Physical Weathering", "Erosion", "Deposition"], exp: "The rock's chemical makeup is changed/dissolved." },
+            { q: "Glaciers carve valleys that are what shape?", a: "U-Shaped", opts: ["V-Shaped", "Circle-Shaped", "Square-Shaped"], exp: "Ice scours a wide U-shape; Rivers cut a V-shape." },
+            { q: "When wind blows sand against a rock, wearing it down, this is...", a: "Abrasion", opts: ["Dissolving", "Oxidation", "Root Wedging"], exp: "Abrasion is physical grinding by particles." },
+
+            // --- IGNEOUS & MAGMA ---
+            { q: "When magma cools and hardens, the process is called...", a: "Crystallization", opts: ["Sedimentation", "Metamorphism", "Erosion"], exp: "Cooling liquid rock forms solid crystals." },
+            { q: "Large crystals in an Igneous rock suggest it formed...", a: "Slowly deep underground", opts: ["Quickly on the surface", "By intense pressure", "From sand"], exp: "Slow cooling gives crystals time to grow large." },
+            { q: "If a Metamorphic rock melts completely, what does it become?", a: "Magma", opts: ["Igneous Rock", "Sediment", "A Fossil"], exp: "Molten rock is Magma. It becomes Igneous only after cooling." },
+            { q: "What is the difference between Magma and Lava?", a: "Magma is underground; Lava is above ground", opts: ["Magma is hotter", "Lava is solid", "They are the same"], exp: "Location is the defining difference." },
+            { q: "An igneous rock that forms from lava cooling quickly on the surface is called...", a: "Extrusive", opts: ["Intrusive", "Sedimentary", "Metamorphic"], exp: "Extrusive means 'outside' the earth." },
+            { q: "Which of these is an example of an Igneous rock?", a: "Granite", opts: ["Sandstone", "Marble", "Limestone"], exp: "Granite forms from cooling magma." },
+            { q: "The energy to melt rock into magma comes primarily from...", a: "Earth's internal heat", opts: ["The Sun", "Friction of wind", "Ocean currents"], exp: "The core provides the heat for melting." },
+            { q: "Obsidian looks like black glass because...", a: "It cooled extremely fast", opts: ["It cooled very slowly", "It was pressed by mountains", "It is made of coal"], exp: "It cooled so fast that no crystals could form." },
+            { q: "Pumice is a rock that can float. How did it form?", a: "From frothy lava with gas bubbles", opts: ["From sand compaction", "From slow cooling magma", "From dinosaur bones"], exp: "Gas bubbles trapped in the lava make it light." },
+            { q: "What is the main difference between Intrusive and Extrusive rocks?", a: "Where they cool (Inside vs Outside)", opts: ["Their color", "Their weight", "Their temperature"], exp: "Intrusive = Inside (Magma), Extrusive = Exit/Outside (Lava)." },
+            { q: "Basalt is the most common rock found on the...", a: "Ocean Floor", opts: ["Continental Mountains", "Desert Dunes", "River Beds"], exp: "Oceanic crust is mostly made of dense Basalt." },
+            { q: "Granite is known for being 'Felsic', which means it is generally...", a: "Light colored", opts: ["Dark colored", "Made of only iron", "Glassy"], exp: "Felsic rocks are silica-rich and lighter in color." },
+            { q: "Igneous rocks with fine (small) grains likely formed...", a: "Fast on the surface", opts: ["Slow underground", "From pressure", "From glaciers"], exp: "Fast cooling = Small crystals." },
+            { q: "Which of these features is associated with Extrusive Igneous rocks?", a: "Volcanoes", opts: ["Caves", "Fossils", "Fault lines"], exp: "Volcanoes erupt lava which cools into rock." },
+            { q: "The word 'Igneous' comes from the Latin word for...", a: "Fire", opts: ["Change", "Layer", "Hard"], exp: "Ignis = Fire (Think 'Ignite')." },
+
+            // --- METAMORPHIC & TECTONICS ---
+            { q: "What two forces are primarily responsible for creating Metamorphic rock?", a: "Heat and Pressure", opts: ["Wind and Water", "Melting and Cooling", "Erosion and Deposition"], exp: "Change without melting requires heat & pressure." },
+            { q: "If a rock is subjected to pressure but does NOT melt, it becomes...", a: "Metamorphic", opts: ["Igneous", "Sedimentary", "Magma"], exp: "Metamorphic means 'changed form'." },
+            { q: "Where does the pressure come from to create Metamorphic rock?", a: "Weight of rock layers & Tectonic collisions", opts: ["Atmospheric pressure", "Ocean water weight only", "Wind"], exp: "Deep burial and plate crashes create immense pressure." },
+            { q: "Marble is a metamorphic rock formed from which sedimentary rock?", a: "Limestone", opts: ["Sandstone", "Shale", "Granite"], exp: "Limestone morphs into Marble under heat/pressure." },
+            { q: "What drives the movement of the Earth's tectonic plates?", a: "Convection currents in the Mantle", opts: ["Ocean tides", "Wind patterns", "Solar energy"], exp: "Heat causes the mantle to flow, dragging plates." },
+            { q: "The rigid outer layer of Earth involved in plate tectonics is the...", a: "Lithosphere", opts: ["Atmosphere", "Hydrosphere", "Inner Core"], exp: "The crust and upper mantle make the Lithosphere." },
+            { q: "Metamorphic rocks that have layers or bands of minerals are called...", a: "Foliated", opts: ["Non-foliated", "Sedimentary", "Crystallized"], exp: "Foliated means the minerals are lined up in bands." },
+            { q: "Can an Igneous rock become a Metamorphic rock?", a: "Yes, with heat and pressure", opts: ["No, it must melt first", "No, only Sedimentary rocks can", "Yes, by erosion"], exp: "Any rock can become Metamorphic if squeezed/heated enough." },
+            { q: "Which layer of the Earth is semi-solid and allows plates to move?", a: "The Mantle (Asthenosphere)", opts: ["The Inner Core", "The Crust", "The Atmosphere"], exp: "Convection currents happen here." },
+            { q: "When sandstone is subjected to extreme heat and pressure, it becomes...", a: "Quartzite", opts: ["Marble", "Slate", "Basalt"], exp: "Quartzite is the metamorphic daughter of sandstone." },
+            { q: "Slate is a metamorphic rock often used for roofing. It forms from...", a: "Shale", opts: ["Granite", "Limestone", "Coal"], exp: "Low-grade metamorphism of shale creates slate." },
+            { q: "Gneiss is a high-grade metamorphic rock known for its...", a: "Zebra-like bands", opts: ["Glassy texture", "Fossils", "Bubbles"], exp: "Intense pressure separates minerals into distinct bands." },
+            { q: "Metamorphism that happens over a huge area (like mountain building) is...", a: "Regional Metamorphism", opts: ["Contact Metamorphism", "Local Metamorphism", "Touch Metamorphism"], exp: "Regional covers large regions of crust collision." },
+            { q: "Metamorphism caused by magma touching nearby rock is called...", a: "Contact Metamorphism", opts: ["Regional Metamorphism", "Pressure Metamorphism", "Erosion"], exp: "The heat 'cooks' the rock it touches." },
+            { q: "Which plate boundary is most likely to produce Metamorphic rock?", a: "Convergent (Colliding)", opts: ["Divergent (Spreading)", "Transform (Sliding)", "Stationary"], exp: "Collisions create the most pressure." },
+
+            // --- THE CYCLE & BIG PICTURE (EXTENSION) ---
+            { q: "True or False: The Rock Cycle must follow a specific clockwise order.", a: "False", opts: ["True"], exp: "Rocks can skip stages or repeat them." },
+            { q: "Why do we say Earth 'recycles' rock?", a: "Old rock is destroyed to make new rock", opts: ["Rocks are plastic", "Rocks never change", "People recycle them"], exp: "Matter is conserved; it changes form but isn't lost." },
+            { q: "What happens to the density of rock as you go deeper into the Earth?", a: "It increases", opts: ["It decreases", "It stays the same", "It fluctuates"], exp: "Pressure packs atoms tighter, increasing density." },
+            { q: "Where does the energy come from that drives the Rock Cycle?", a: "Gravity and Earth's internal heat", opts: ["Only the Sun", "Fossil fuels", "Ocean waves"], exp: "Sun drives erosion; Core drives melting/metamorphism." },
+            { q: "If plate tectonics stopped, what would happen to the rock cycle?", a: "It would eventually stop", opts: ["It would speed up", "Nothing would change", "Only erosion would stop"], exp: "Without uplift and melting, the cycle halts." },
+            { q: "In the rock cycle, matter is...", a: "Conserved (neither created nor destroyed)", opts: ["Constantly created", "Constantly destroyed", "Lost to space"], exp: "The total amount of rock material stays roughly the same." },
+            { q: "Subduction zones are places where...", a: "One plate goes under another and melts", opts: ["New rock is formed", "Sediment is deposited", "Wind creates erosion"], exp: "Subduction recycles crust back into magma." },
+            { q: "Which process brings deep rocks back to the surface?", a: "Uplift", opts: ["Burial", "Cementation", "Subduction"], exp: "Tectonic forces push rock layers up (mountains)." },
+            { q: "All rocks are made of mixtures of...", a: "Minerals", opts: ["Fossils", "Sand", "Cells"], exp: "Minerals are the building blocks of rocks." },
+            { q: "Can a Sedimentary rock become an Igneous rock?", a: "Yes, if it melts and cools", opts: ["No, never", "Yes, by erosion", "Yes, by pressure"], exp: "If it melts into magma, it will cool into Igneous." },
+            { q: "Wind, Water, and Ice are all agents of...", a: "Erosion", opts: ["Melting", "Metamorphism", "Volcanism"], exp: "They physically move sediment from place to place." },
+            { q: "The 'Ring of Fire' is famous for...", a: "Volcanoes and Earthquakes", opts: ["Hurricanes", "Forest Fires", "Sedimentation"], exp: "It is a chain of subduction zones making igneous rock." },
+            { q: "Which property is NOT used to identify minerals?", a: "Size", opts: ["Hardness", "Streak", "Luster"], exp: "A mineral can be any size; its properties stay the same." },
+            { q: "The Mohs Scale measures a mineral's...", a: "Hardness", opts: ["Weight", "Color", "Shine"], exp: "1 (Talc) to 10 (Diamond)." },
+            { q: "Which is the hardest mineral on the Mohs scale?", a: "Diamond", opts: ["Quartz", "Talc", "Gypsum"], exp: "Diamond is a 10/10." },
+            { q: "The color of a mineral's powder when rubbed on a tile is its...", a: "Streak", opts: ["Luster", "Cleavage", "Fracture"], exp: "Streak is often different from the rock's surface color." },
+            { q: "How light reflects off a mineral's surface is called...", a: "Luster", opts: ["Streak", "Hardness", "Density"], exp: "Examples: Metallic, Glassy, Dull." },
+            { q: "What does water do to the melting point of rocks?", a: "Lowers it (Helps them melt)", opts: ["Raises it", "Does nothing", "Freezes them"], exp: "Water in subduction zones helps create magma." },
+            { q: "New Crust is formed at which boundary?", a: "Divergent (Spreading)", opts: ["Convergent", "Transform", "Subduction"], exp: "Magma rises to fill the gap, creating new igneous rock." },
+            { q: "Old Crust is destroyed at which boundary?", a: "Convergent (Subduction)", opts: ["Divergent", "Transform", "Rift Valley"], exp: "It sinks into the mantle and melts." },
+            { q: "Which moves faster: The Rock Cycle or the Water Cycle?", a: "Water Cycle", opts: ["Rock Cycle", "They are the same"], exp: "The Rock Cycle takes millions of years." },
+            { q: "A rock that breaks with rough, jagged edges exhibits...", a: "Fracture", opts: ["Cleavage", "Luster", "Streak"], exp: "Cleavage is a smooth break; Fracture is jagged." },
+            { q: "Fools Gold (Pyrite) has a streak that is...", a: "Greenish-Black", opts: ["Gold", "Yellow", "White"], exp: "This distinguishes it from real gold (Yellow streak)." },
+            { q: "What type of rock is formed at a Mid-Ocean Ridge?", a: "Igneous", opts: ["Sedimentary", "Metamorphic", "Fossilized"], exp: "Magma rises and cools to form new floor." },
+            { q: "The Law of Superposition states that in undisturbed layers...", a: "Oldest rocks are at the bottom", opts: ["Oldest rocks are at the top", "Rocks are random", "Metamorphic is always bottom"], exp: "New layers are deposited on top of old ones." },
+            { q: "Concrete is a man-made material that resembles which rock type?", a: "Conglomerate", opts: ["Obsidian", "Slate", "Pumice"], exp: "It is a mixture of pebbles/sand cemented together." }
+        ];
+
+        const FORMATTED_BANK = QUESTION_BANK.map((item, index) => ({
+            id: index,
+            question: item.q,
+            options: [...item.opts, item.a].sort(() => 0.5 - Math.random()),
+            answer: item.a,
+            explanation: item.exp
+        }));
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [view, setView] = useState('menu'); 
+            const [unlocked, setUnlocked] = useState(false);
+            const [activeGame, setActiveGame] = useState(null); 
+            const [userHighScores, setUserHighScores] = useState({});
+            const [gamesPlayed, setGamesPlayed] = useState(0);
+
+            useEffect(() => {
+                if(!auth) {
+                    setUser({ uid: "demo-user" });
+                    return;
+                }
+                const unsubscribe = auth.onAuthStateChanged((u) => {
+                    if (u) {
+                        setUser(u);
+                    } else {
+                        auth.signInAnonymously().catch((error) => console.error("Auth Error", error));
+                    }
+                });
+                return () => unsubscribe();
+            }, []);
+
+            useEffect(() => {
+                if (!user || !db) return;
+                try {
+                    const q = db.collection('artifacts').doc("default-app-id").collection('users').doc(user.uid).collection('scores').orderBy('timestamp', 'desc');
+                    
+                    const unsubscribe = q.onSnapshot((snapshot) => {
+                        const bests = {};
+                        let totalGames = snapshot.size;
+                        
+                        snapshot.docs.forEach(doc => {
+                            const d = doc.data();
+                            if (!bests[d.game] || d.score > bests[d.game]) {
+                                bests[d.game] = d.score;
+                            }
+                        });
+                        setUserHighScores(bests);
+                        setGamesPlayed(totalGames);
+                    });
+                    return () => unsubscribe();
+                } catch(e) { console.log("Firestore not ready"); }
+            }, [user]);
+
+            const handleGameSelect = (gameId) => {
+                if (!unlocked && gameId !== 'gatekeeper') return;
+                if (gameId === 'gatekeeper') {
+                    setView('gatekeeper');
+                } else {
+                    setActiveGame(gameId);
+                    setView('qualifier');
+                }
+            };
+
+            const handleGameEnd = async (score) => {
+                if (score > 0 && db && user) {
+                    await db.collection('artifacts').doc("default-app-id").collection('users').doc(user.uid).collection('scores').add({
+                        score: score,
+                        game: activeGame,
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                } else if(score > 0) {
+                    setGamesPlayed(g => g + 1);
+                    setUserHighScores(prev => ({
+                        ...prev,
+                        [activeGame]: Math.max(prev[activeGame] || 0, score)
+                    }));
+                }
+                setView('menu');
+                setActiveGame(null);
+            };
+
+            return (
+                <div className="h-screen w-screen flex flex-col">
+                    <div className="bg-black/30 border-b-4 border-orange-900 p-2 text-center shrink-0">
+                        <h1 className="text-2xl md:text-3xl font-black text-[#fdba74] tracking-widest" style={{ textShadow: '2px 2px 0px #7c2d12' }}>
+                        ROCK CYCLE ARCADE
+                        </h1>
+                        <div className="flex items-center justify-center gap-2 text-orange-200 text-xs font-bold uppercase tracking-widest opacity-80">
+                            <Icon name="MapPin" size={12} />
+                            <span>Sector: Lake Wylie / Clover</span>
+                        </div>
+                    </div>
+
+                    <div className="flex-grow overflow-hidden relative">
+                        {view === 'menu' && (
+                        <MainMenu 
+                            unlocked={unlocked} 
+                            onSelect={handleGameSelect} 
+                            highScores={userHighScores} 
+                        />
+                        )}
+                        {view === 'gatekeeper' && (
+                        <Gatekeeper 
+                            onSuccess={() => { setUnlocked(true); setView('menu'); }} 
+                            onBack={() => setView('menu')} 
+                        />
+                        )}
+                        {view === 'qualifier' && (
+                        <Qualifier 
+                            onPass={() => setView('instructions')} 
+                            onBack={() => setView('menu')} 
+                            gamesPlayed={gamesPlayed}
+                        />
+                        )}
+                        {view === 'instructions' && (
+                        <Instructions 
+                            game={activeGame} 
+                            onStart={() => setView('game')} 
+                            onBack={() => setView('menu')}
+                        />
+                        )}
+                        {view === 'game' && activeGame === 'sediment' && (
+                        <SedimentGame onEnd={handleGameEnd} />
+                        )}
+                        {view === 'game' && activeGame === 'magma' && (
+                        <MagmaGame onEnd={handleGameEnd} />
+                        )}
+                        {view === 'game' && activeGame === 'tectonic' && (
+                        <TectonicGame onEnd={handleGameEnd} />
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        function MainMenu({ unlocked, onSelect, highScores }) {
+            return (
+                <div className="h-full flex flex-col p-4 max-w-3xl mx-auto gap-4">
+                    <button 
+                        onClick={() => onSelect('gatekeeper')}
+                        className={`w-full p-4 rounded-xl border-4 shadow-xl transition-all flex items-center justify-between group shrink-0
+                        ${unlocked 
+                            ? 'bg-zinc-800 border-zinc-600 opacity-80' 
+                            : 'bg-[#431407] border-[#ea580c] hover:bg-[#581c0a]'
+                        }`}
+                    >
+                        <div className="flex items-center gap-4 text-left">
+                        <div className={`p-3 rounded-full ${unlocked ? 'bg-zinc-700' : 'bg-orange-600'}`}>
+                            <Icon name="Pickaxe" size={24} className="text-white" />
+                        </div>
+                        <div>
+                            <div className="font-black text-xl md:text-2xl uppercase tracking-wider text-white">1. Excavation</div>
+                            <div className={`text-sm font-bold ${unlocked ? 'text-green-400' : 'text-orange-200'}`}>
+                            {unlocked ? 'ANALYSIS COMPLETE' : 'REQUIRED FOR ACCESS'}
+                            </div>
+                        </div>
+                        </div>
+                        {unlocked ? <Icon name="CheckCircle" size={32} className="text-green-500" /> : <Icon name="Play" size={32} className="text-orange-500 animate-pulse" />}
+                    </button>
+
+                    <div className={`grid grid-cols-1 md:grid-cols-3 gap-4 flex-grow ${!unlocked ? 'opacity-50 pointer-events-none grayscale' : ''}`}>
+                        <GameCard 
+                        title="Sediment Scramble"
+                        icon={<Icon name="Activity" />}
+                        color="amber"
+                        score={highScores['sediment'] || 0}
+                        onClick={() => onSelect('sediment')}
+                        />
+                        <GameCard 
+                        title="Magma Rising"
+                        icon={<Icon name="AlertTriangle" />}
+                        color="red"
+                        score={highScores['magma'] || 0}
+                        onClick={() => onSelect('magma')}
+                        />
+                        <GameCard 
+                        title="Metamorphic Squeeze"
+                        icon={<Icon name="Layers" />}
+                        color="purple"
+                        score={highScores['tectonic'] || 0}
+                        onClick={() => onSelect('tectonic')}
+                        />
+                    </div>
+                    
+                    {!unlocked && (
+                        <div className="absolute bottom-8 left-0 right-0 text-center animate-bounce text-red-400 font-bold text-lg pointer-events-none">
+                        COMPLETE EXCAVATION TO UNLOCK ARCADE
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function GameCard({ title, icon, color, score, onClick }) {
+            const colorClasses = {
+                amber: 'bg-amber-900 border-amber-600 text-amber-100 hover:bg-amber-800',
+                red: 'bg-red-900 border-red-600 text-red-100 hover:bg-red-800',
+                purple: 'bg-purple-900 border-purple-600 text-purple-100 hover:bg-purple-800'
+            };
+            return (
+                <button 
+                onClick={onClick}
+                className={`h-full flex flex-col items-center justify-center p-4 rounded-xl border-4 shadow-lg transition-transform active:scale-95 ${colorClasses[color]}`}
+                >
+                <div className="mb-2 p-3 bg-black/30 rounded-full">{icon}</div>
+                <div className="font-black text-lg md:text-xl uppercase text-center leading-tight mb-4">{title}</div>
+                <div className="mt-auto bg-black/40 px-4 py-2 rounded w-full">
+                    <div className="text-[10px] uppercase font-bold opacity-60">Personal Best</div>
+                    <div className="text-2xl font-mono font-bold text-white">{score}</div>
+                </div>
+                </button>
+            );
+        }
+
+        function Gatekeeper({ onSuccess, onBack }) {
+            const [step, setStep] = useState(0); 
+            const [selectedLayer, setSelectedLayer] = useState(null);
+            const [answers, setAnswers] = useState({ q1: null, q2: null, q3: null });
+            const [feedback, setFeedback] = useState(null);
+
+            const layers = [
+                { id: 'A', name: 'Surface Sediment', depth: '0-1km', temp: '15°C', desc: 'Loose sand. Unconsolidated.' },
+                { id: 'B', name: 'Sedimentary Rock', depth: '1-3km', temp: '50°C', desc: 'Compacted sandstone layers.' },
+                { id: 'C', name: 'Metamorphic Rock', depth: '3-10km', temp: '350°C', desc: 'Marble. Distorted fossils.' },
+                { id: 'D', name: 'Igneous Rock', depth: '10km+', temp: '700°C', desc: 'Granite. Large crystals.' }
+            ];
+
+            const checkAnswers = () => {
+                if (answers.q1 === 'C' && answers.q2 === 'compaction' && answers.q3 === 'slow') {
+                    setFeedback('success');
+                    setTimeout(onSuccess, 1500);
+                } else {
+                    setFeedback('error');
+                    setTimeout(() => setFeedback(null), 2000);
+                }
+            };
+
+            if (feedback === 'success') {
+                return (
+                <div className="h-full flex items-center justify-center bg-black">
+                    <div className="text-center animate-pulse">
+                    <h1 className="text-5xl font-bold text-green-500 mb-4 font-mono">ACCESS GRANTED</h1>
+                    </div>
+                </div>
+                );
+            }
+
+            return (
+                <div className="h-full flex flex-col md:flex-row p-2 gap-2 font-mono overflow-hidden">
+                <div className="w-full md:w-1/3 bg-[#1c100b] border-4 border-[#502512] rounded p-2 flex flex-col items-center">
+                    <button onClick={onBack} className="self-start text-xs text-orange-600 hover:text-white mb-2 font-bold flex items-center gap-1"><Icon name="MapPin" size={12}/> EXIT</button>
+                    <h2 className="text-lg font-bold text-orange-500 mb-2 tracking-widest border-b border-orange-900 w-full text-center">DRILL CORE #842</h2>
+                    <div className="flex-grow w-32 flex flex-col border-4 border-orange-900 bg-black mb-2">
+                    {layers.map((layer, idx) => (
+                        <button
+                        key={layer.id}
+                        onClick={() => { setSelectedLayer(layer); if(step===0) setStep(1); }}
+                        className={`flex-1 w-full border-b-2 border-black relative transition-all active:scale-95 ${selectedLayer?.id === layer.id ? 'ring-4 ring-white z-10' : ''}`}
+                        style={{ backgroundColor: idx === 0 ? '#fdba74' : idx === 1 ? '#ea580c' : idx === 2 ? '#9a3412' : '#431407' }}
+                        >
+                        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "url('https://www.transparenttextures.com/patterns/black-scales.png')" }}></div>
+                        <span className="absolute left-1 top-1 text-[10px] font-black text-black/70 bg-white/30 px-1 rounded">{layer.id}</span>
+                        </button>
+                    ))}
+                    </div>
+                    <div className="text-xs text-orange-300 animate-pulse text-center">TAP A LAYER TO BEGIN ANALYSIS</div>
+                </div>
+
+                <div className="w-full md:w-2/3 bg-[#2a1710] rounded border-4 border-[#502512] p-4 flex flex-col h-full overflow-hidden relative">
+                    <div className="bg-black border border-green-900 p-2 font-mono text-green-500 mb-4 h-24 shrink-0 text-sm overflow-hidden">
+                    {selectedLayer ? (
+                        <>
+                        <div className="font-bold border-b border-green-900 mb-1">SCANNING LAYER {selectedLayer.id}</div>
+                        <div className="grid grid-cols-2 gap-x-4">
+                            <div>DEPTH: <span className="text-white">{selectedLayer.depth}</span></div>
+                            <div>TEMP: <span className="text-white">{selectedLayer.temp}</span></div>
+                            <div className="col-span-2 truncate">DESC: <span className="text-white">{selectedLayer.desc}</span></div>
+                        </div>
+                        </>
+                    ) : (
+                        <div className="h-full flex items-center justify-center opacity-50 text-center">SYSTEM LOCKED.<br/>SELECT A LAYER TO START.</div>
+                    )}
+                    </div>
+
+                    <div className="flex-grow overflow-y-auto space-y-4 pr-1">
+                    {step >= 1 && (
+                        <div>
+                        <label className="text-xs font-bold text-orange-300 block mb-1">1. WHICH LAYER HAS DISTORTED FOSSILS?</label>
+                        <div className="flex gap-2">
+                            {['A', 'B', 'C', 'D'].map(opt => (
+                            <button key={opt} onClick={() => { setAnswers({...answers, q1: opt}); if(step===1) setStep(2); }} 
+                                className={`flex-1 py-3 border-2 text-sm font-bold rounded ${answers.q1 === opt ? 'bg-orange-600 border-white text-white' : 'bg-black border-orange-900 text-orange-700'}`}>
+                                {opt}
+                            </button>
+                            ))}
+                        </div>
+                        </div>
+                    )}
+                    {step >= 2 && (
+                        <div>
+                        <label className="text-xs font-bold text-orange-300 block mb-1">2. PROCESS CHANGING LAYER A TO B?</label>
+                        <select className="w-full bg-black border-2 border-orange-900 text-orange-200 p-3 rounded text-sm" onChange={(e) => { setAnswers({...answers, q2: e.target.value}); if(step===2) setStep(3); }} value={answers.q2 || ""}>
+                            <option value="" disabled>SELECT PROCESS</option>
+                            <option value="melting">Melting</option>
+                            <option value="compaction">Compaction/Cementation</option>
+                            <option value="erosion">Erosion</option>
+                        </select>
+                        </div>
+                    )}
+                    {step >= 3 && (
+                        <div>
+                        <label className="text-xs font-bold text-orange-300 block mb-1">3. WHY ARE CRYSTALS IN 'D' LARGE?</label>
+                        <select className="w-full bg-black border-2 border-orange-900 text-orange-200 p-3 rounded text-sm" onChange={(e) => { setAnswers({...answers, q3: e.target.value}); if(step===3) setStep(4); }} value={answers.q3 || ""}>
+                            <option value="" disabled>SELECT REASON</option>
+                            <option value="fast">Cooled Fast (Surface)</option>
+                            <option value="slow">Cooled Slow (Underground)</option>
+                            <option value="sediment">Pressure</option>
+                        </select>
+                        </div>
+                    )}
+                    </div>
+
+                    <div className="mt-4 flex justify-between items-center pt-2 border-t border-orange-900 h-14">
+                    <span className="text-red-500 text-xs font-bold">{feedback === 'error' ? 'INCORRECT DATA. RE-ANALYZE.' : ''}</span>
+                    {step === 4 && (
+                        <button onClick={checkAnswers} className="ml-auto bg-green-700 text-black font-black py-2 px-6 border-b-4 border-green-900 active:translate-y-1 active:border-0 rounded shadow-lg animate-pulse">SUBMIT DATA</button>
+                    )}
+                    </div>
+                </div>
+                </div>
+            );
+        }
+
+        function Qualifier({ onPass, onBack, gamesPlayed }) {
+            const [questions, setQuestions] = useState([]);
+            const [currentIndex, setCurrentIndex] = useState(0);
+            const [score, setScore] = useState(0);
+            const [showResult, setShowResult] = useState(false);
+            const [wrongAnswers, setWrongAnswers] = useState([]);
+            const [selectedOption, setSelectedOption] = useState(null); 
+
+            useEffect(() => { loadQuestions(); }, [gamesPlayed]);
+
+            const loadQuestions = () => {
+                const startIdx = (gamesPlayed * 5) % QUESTION_BANK.length;
+                let selected = [];
+                for(let i=0; i<5; i++) {
+                    const originalQ = QUESTION_BANK[(startIdx + i) % QUESTION_BANK.length];
+                    const shuffledOpts = [...originalQ.opts, originalQ.a].sort(() => 0.5 - Math.random());
+                    selected.push({
+                        id: (startIdx + i),
+                        question: originalQ.q,
+                        options: shuffledOpts,
+                        answer: originalQ.a,
+                        explanation: originalQ.exp
+                    });
+                }
+                setQuestions(selected);
+                setCurrentIndex(0);
+                setScore(0);
+                setWrongAnswers([]);
+                setShowResult(false);
+                setSelectedOption(null);
+            };
+
+            const handleAnswer = (option) => {
+                if (selectedOption) return; 
+                setSelectedOption(option);
+                
+                const currentQ = questions[currentIndex];
+                if (option === currentQ.answer) {
+                    setScore(s => s + 1);
+                } else {
+                    setWrongAnswers(prev => [...prev, currentQ]);
+                }
+
+                setTimeout(() => {
+                    if (currentIndex < 4) {
+                        setCurrentIndex(prev => prev + 1);
+                        setSelectedOption(null); 
+                    } else {
+                        setShowResult(true);
+                    }
+                }, 500);
+            };
+
+            const passed = score >= 3;
+
+            if (questions.length === 0) return <div>LOADING...</div>;
+
+            if (showResult) {
+                return (
+                <div className="h-full flex flex-col items-center justify-center p-4">
+                    <div className="bg-[#1c100b] p-6 rounded-xl w-full max-w-xl border-4 border-orange-900 flex flex-col max-h-full">
+                    <h2 className={`text-2xl font-black text-center mb-2 ${passed ? 'text-green-500' : 'text-red-500'}`}>{passed ? "CLEARANCE GRANTED" : "CLEARANCE DENIED"}</h2>
+                    <div className="text-center mb-4 text-orange-100 font-bold">SCORE: {score} / 5</div>
+                    {wrongAnswers.length > 0 && (
+                        <div className="flex-grow overflow-y-auto bg-black/40 p-2 mb-4 border border-orange-900 rounded">
+                        <h3 className="text-red-400 font-bold text-xs uppercase mb-2">Review Errors:</h3>
+                        <ul className="space-y-3">
+                            {wrongAnswers.map((q, i) => (
+                            <li key={i} className="text-xs border-b border-orange-900/30 pb-2">
+                                <div className="text-orange-100 mb-1">{q.question}</div>
+                                <div className="text-green-500 font-bold">Correct: {q.answer}</div>
+                                <div className="text-stone-500 italic mt-1">{q.explanation}</div>
+                            </li>
+                            ))}
+                        </ul>
+                        </div>
+                    )}
+                    <div className="flex gap-2 mt-auto">
+                        <button onClick={onBack} className="flex-1 bg-stone-700 py-3 font-bold rounded">EXIT</button>
+                        {passed ? (
+                        <button onClick={onPass} className="flex-1 bg-green-600 text-black py-3 font-black rounded animate-pulse">START GAME</button>
+                        ) : (
+                        <button onClick={loadQuestions} className="flex-1 bg-red-600 text-black py-3 font-black rounded flex items-center justify-center gap-2"><Icon name="RefreshCw" size={18}/> RETRY</button>
+                        )}
+                    </div>
+                    </div>
+                </div>
+                );
+            }
+
+            const currentQ = questions[currentIndex];
+
+            return (
+                <div className="h-full flex items-center justify-center p-4">
+                <div className="w-full max-w-2xl bg-[#1c100b] border-4 border-orange-900 p-6 rounded-xl shadow-2xl">
+                    <div className="flex justify-between items-center mb-6 text-orange-500 font-bold uppercase text-xs tracking-widest">
+                    <button onClick={onBack} className="hover:text-white">&larr; ABORT</button>
+                    <span>Question {currentIndex + 1} / 5</span>
+                    </div>
+                    <h2 className="text-lg md:text-xl font-bold text-white mb-6 leading-relaxed">{currentQ.question}</h2>
+                    <div className="grid gap-3">
+                    {currentQ.options.map((opt, i) => {
+                        let btnClass = "bg-black border-2 border-[#431407] text-orange-200 hover:border-orange-500";
+                        if (selectedOption === opt) btnClass = "bg-orange-600 text-white border-white";
+                        return (
+                        <button key={i} onClick={() => handleAnswer(opt)} disabled={selectedOption !== null} className={`p-4 text-left rounded font-medium transition-all ${btnClass}`}>{opt}</button>
+                        );
+                    })}
+                    </div>
+                </div>
+                </div>
+            );
+        }
+
+        function Instructions({ game, onStart, onBack }) {
+            const content = {
+                sediment: { 
+                title: "SEDIMENT SCRAMBLE", 
+                goal: "GROW & DEPOSIT", 
+                steps: [
+                    "1. GUIDE the sediment snake using Arrows or Touch.",
+                    "2. EAT yellow dots to add layers. Build a MULTIPLIER by eating many in a row!",
+                    "3. FIND the RARE GEM for 50 bonus points!",
+                    "4. AVOID the Red Spirits - they cause erosion!",
+                    "5. CRITICAL: Go to the VERY BOTTOM (Blue Water) to BANK your points!"
+                ], 
+                color: "text-amber-500" 
+                },
+                magma: { 
+                title: "MAGMA RISING", 
+                goal: "CLIMB TO SURVIVE", 
+                steps: [
+                    "1. MOVE Left/Right. You JUMP automatically!",
+                    "2. LAND on grey rocks to climb higher.",
+                    "3. RED ROCKS crumble after you touch them.",
+                    "4. WARNING: Lava moves faster the higher you go!"
+                ],
+                color: "text-red-500" 
+                },
+                tectonic: { 
+                title: "METAMORPHIC SQUEEZE", 
+                goal: "DODGE & SURVIVE", 
+                steps: [
+                    "1. DODGE the falling rocks from above.",
+                    "2. BEWARE: The purple walls are closing in!",
+                    "3. COLLECT blue orbs to push the walls back.",
+                    "4. SURVIVE as long as possible for a high score."
+                ], 
+                color: "text-purple-500" 
+                }
+            };
+            const info = content[game];
+
+            return (
+                <div className="h-full flex items-center justify-center p-4">
+                <div className="bg-[#1c100b] p-8 rounded-xl border-4 border-orange-900 text-center max-w-md w-full shadow-2xl">
+                    <h2 className={`text-3xl font-black mb-4 ${info.color}`}>{info.title}</h2>
+                    <div className="text-xl text-white font-bold mb-6 border-b border-orange-900 pb-4">{info.goal}</div>
+                    <div className="text-left bg-black/50 p-4 rounded mb-8 space-y-3 text-orange-100">
+                    <div className="text-xs uppercase font-bold text-stone-500 mb-2">Mission Protocol:</div>
+                    {info.steps.map((r,i) => <div key={i} className="text-sm leading-tight">{r}</div>)}
+                    </div>
+                    <div className="flex gap-4">
+                    <button onClick={onBack} className="flex-1 py-3 bg-stone-800 text-stone-400 font-bold rounded">CANCEL</button>
+                    <button onClick={onStart} className="flex-1 py-3 bg-green-600 text-black font-black rounded shadow-[0_4px_0_#14532d] active:shadow-none active:translate-y-1 animate-pulse">START</button>
+                    </div>
+                </div>
+                </div>
+            );
+        }
+
+        function SedimentGame({ onEnd }) {
+            const canvasRef = useRef(null);
+            const [score, setScore] = useState(0);
+            const [countdown, setCountdown] = useState(3);
+            const [gameActive, setGameActive] = useState(false);
+
+            useEffect(() => {
+                if (countdown > 0) {
+                const timer = setTimeout(() => setCountdown(c => c - 1), 1000);
+                return () => clearTimeout(timer);
+                } else {
+                setGameActive(true);
+                }
+            }, [countdown]);
+
+            useEffect(() => {
+                if (!gameActive) return;
+                const canvas = canvasRef.current;
+                canvas.width = canvas.parentElement.clientWidth;
+                canvas.height = canvas.parentElement.clientHeight;
+                const ctx = canvas.getContext('2d');
+                let animationFrameId;
+                
+                const gridSize = 30;
+                const cols = Math.floor(canvas.width / gridSize);
+                const rows = Math.floor(canvas.height / gridSize);
+                
+                let snake = [{x: Math.floor(cols/2), y: Math.floor(rows/2)}];
+                let inputQueue = [];
+                let velocity = {x: 0, y: 0};
+                
+                let food = {x: 5, y: 5};
+                let goldenGem = null; 
+                let shards = [];
+                let enemy = {x: 2, y: 2, vx: 1, vy: 1};
+                let enemy2 = null; 
+                let enemy3 = null;
+                let frame = 0;
+                let currentScore = 0;
+                let pendingScore = 0; 
+                let multiplier = 1; 
+                let bankZoneHeight = 1; // Strict 1-row bank zone
+
+                const handleKeyDown = (e) => {
+                    const key = e.key;
+                    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) inputQueue.push(key);
+                };
+                window.addEventListener('keydown', handleKeyDown);
+
+                const gameLoop = () => {
+                    frame++;
+                    if (frame % 10 === 0) {
+                        if (inputQueue.length > 0) {
+                            const move = inputQueue.shift();
+                            switch(move) {
+                                case 'ArrowLeft': if(velocity.x !== 1) velocity = {x: -1, y: 0}; break;
+                                case 'ArrowRight': if(velocity.x !== -1) velocity = {x: 1, y: 0}; break;
+                                case 'ArrowUp': if(velocity.y !== 1) velocity = {x: 0, y: -1}; break;
+                                case 'ArrowDown': if(velocity.y !== -1) velocity = {x: 0, y: 1}; break;
+                            }
+                        }
+
+                        const head = {x: snake[0].x + velocity.x, y: snake[0].y + velocity.y};
+                        if (head.x < 0 || head.x >= cols || head.y < 0 || head.y >= rows) {
+                            velocity = {x: 0, y: 0};
+                            if(head.x < 0) head.x = 0;
+                            if(head.x >= cols) head.x = cols-1;
+                            if(head.y < 0) head.y = 0;
+                            if(head.y >= rows) head.y = rows-1;
+                        } else {
+                            for (let part of snake) {
+                                if (part.x === head.x && part.y === head.y && snake.length > 1) {
+                                    onEnd(currentScore);
+                                    return;
+                                }
+                            }
+                            snake.unshift(head);
+                            if (head.x === food.x && head.y === food.y) {
+                                pendingScore += 10 * multiplier;
+                                multiplier++; 
+                                setScore(currentScore + pendingScore); 
+                                food = { x: Math.floor(Math.random() * cols), y: Math.floor(Math.random() * (rows - bankZoneHeight - 1)) };
+                                if(!goldenGem && Math.random() > 0.8) goldenGem = { x: Math.floor(Math.random() * cols), y: Math.floor(Math.random() * (rows - bankZoneHeight - 2)) };
+                                if(Math.random() > 0.5) shards.push({ x: Math.floor(Math.random() * cols), y: Math.floor(Math.random() * (rows - bankZoneHeight - 2)), val: Math.floor(Math.random() * 15) + 3 });
+                                if(currentScore + pendingScore >= 100 && !enemy2) enemy2 = {x: cols-2, y: 2, vx: -1, vy: 1};
+                            } else {
+                                let shardIndex = shards.findIndex(s => s.x === head.x && s.y === head.y);
+                                if(shardIndex !== -1) {
+                                    currentScore += shards[shardIndex].val;
+                                    setScore(currentScore + pendingScore);
+                                    shards.splice(shardIndex, 1);
+                                } else if(goldenGem && head.x === goldenGem.x && head.y === goldenGem.y) {
+                                    currentScore += 50; 
+                                    setScore(currentScore + pendingScore);
+                                    goldenGem = null;
+                                } else {
+                                    snake.pop();
+                                }
+                            }
+                            if (head.y >= rows - bankZoneHeight) {
+                                currentScore += pendingScore;
+                                pendingScore = 0;
+                                multiplier = 1; 
+                                setScore(currentScore);
+                                snake = [{x: Math.floor(cols/2), y: 2}]; 
+                                velocity = {x: 0, y: 0};
+                            }
+                        }
+                    }
+
+                    if(frame === 2700) enemy3 = {x: Math.floor(cols/2), y: Math.floor(rows/2), vx: 1, vy: 0, type: 'mud'};
+
+                    if (frame % 15 === 0) {
+                        [enemy, enemy2, enemy3].forEach(e => {
+                            if(!e) return;
+                            e.x += e.vx; e.y += e.vy;
+                            if (e.x <= 0 || e.x >= cols - 1) e.vx *= -1;
+                            if (e.y <= 0 || e.y >= rows - bankZoneHeight - 1) e.vy *= -1;
+                            const head = snake[0];
+                            if(e.type === 'mud') {
+                                if(e.x <= 1 || e.x >= cols-2) e.y = Math.floor(Math.random() * (rows - bankZoneHeight));
+                            } else {
+                                if(Math.random() > 0.85) {
+                                    if(head.x > e.x) e.vx = 1; else e.vx = -1;
+                                    if(head.y > e.y) e.vy = 1; else e.vy = -1;
+                                }
+                            }
+                            // 1.2 radius = Larger hitbox for death
+                            if (Math.hypot(head.x - e.x, head.y - e.y) < 1.2) {
+                                onEnd(currentScore);
+                                return;
+                            }
+                        });
+                    }
+
+                    // Render
+                    ctx.fillStyle = '#451a03'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1;
+                    for(let i=0; i<cols; i++) { ctx.beginPath(); ctx.moveTo(i*gridSize, 0); ctx.lineTo(i*gridSize, canvas.height); ctx.stroke(); }
+                    for(let i=0; i<rows; i++) { ctx.beginPath(); ctx.moveTo(0, i*gridSize); ctx.lineTo(canvas.width, i*gridSize); ctx.stroke(); }
+                    const lakeY = (rows - bankZoneHeight) * gridSize;
+                    ctx.fillStyle = '#1e3a8a'; ctx.fillRect(0, lakeY, canvas.width, canvas.height - lakeY);
+                    ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.font = '16px monospace'; ctx.textAlign = 'center'; ctx.fillText(`BANK (x${multiplier})`, canvas.width/2, canvas.height - 5);
+                    
+                    ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(food.x * gridSize + gridSize/2, food.y * gridSize + gridSize/2, gridSize/3, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#a78bfa'; shards.forEach(s => { ctx.fillRect(s.x * gridSize + 10, s.y * gridSize + 10, 10, 10); });
+                    if(goldenGem) {
+                        ctx.fillStyle = '#34d399'; ctx.beginPath();
+                        ctx.moveTo(goldenGem.x * gridSize + gridSize/2, goldenGem.y * gridSize + 5);
+                        ctx.lineTo(goldenGem.x * gridSize + gridSize - 5, goldenGem.y * gridSize + gridSize/2);
+                        ctx.lineTo(goldenGem.x * gridSize + gridSize/2, goldenGem.y * gridSize + gridSize - 5);
+                        ctx.lineTo(goldenGem.x * gridSize + 5, goldenGem.y * gridSize + gridSize/2);
+                        ctx.fill();
+                        ctx.fillStyle = 'white'; ctx.fillRect(goldenGem.x * gridSize + gridSize/2 - 2, goldenGem.y * gridSize + gridSize/2 - 2, 4, 4);
+                    }
+                    ctx.fillStyle = '#fb923c'; snake.forEach(part => { ctx.fillRect(part.x * gridSize + 2, part.y * gridSize + 2, gridSize - 4, gridSize - 4); });
+                    [enemy, enemy2, enemy3].forEach(e => {
+                        if(!e) return;
+                        ctx.fillStyle = e.type === 'mud' ? '#7f1d1d' : '#ef4444';
+                        ctx.beginPath(); ctx.arc(e.x * gridSize + gridSize/2, e.y * gridSize + gridSize/2, gridSize/2 - 2, 0, Math.PI * 2); ctx.fill();
+                    });
+                    animationFrameId = requestAnimationFrame(gameLoop);
+                };
+                gameLoop();
+                return () => { window.removeEventListener('keydown', handleKeyDown); cancelAnimationFrame(animationFrameId); };
+            }, [gameActive]);
+
+            return (
+                <div className="h-full flex flex-col bg-[#291d18] relative">
+                    <div className="absolute top-2 left-2 right-2 flex justify-between font-mono font-bold z-10 pointer-events-none">
+                        <span className="text-white text-xl drop-shadow-md">SCORE: {score}</span>
+                        <span className="text-amber-400 text-xl drop-shadow-md">SEDIMENT SCRAMBLE</span>
+                    </div>
+                    <div className="flex-grow relative">
+                        {!gameActive && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-20">
+                            <div className="text-9xl font-black text-white animate-ping">{countdown}</div>
+                        </div>
+                        )}
+                        <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+                    </div>
+                    <div className="h-48 shrink-0 bg-[#1c100b] grid grid-cols-3 gap-2 p-2 md:hidden z-20">
+                        <button className="bg-amber-900 rounded border-b-4 border-amber-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowLeft'}))}><Icon name="ArrowBigLeft" size={48}/></button>
+                        <div className="grid grid-rows-2 gap-2">
+                            <button className="bg-amber-900 rounded border-b-4 border-amber-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowUp'}))}><Icon name="ArrowBigUp" size={48}/></button>
+                            <button className="bg-amber-900 rounded border-b-4 border-amber-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowDown'}))}><Icon name="ArrowBigDown" size={48}/></button>
+                        </div>
+                        <button className="bg-amber-900 rounded border-b-4 border-amber-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowRight'}))}><Icon name="ArrowBigRight" size={48}/></button>
+                    </div>
+                </div>
+            );
+        }
+
+        function MagmaGame({ onEnd }) {
+            const canvasRef = useRef(null);
+            const [score, setScore] = useState(0);
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                canvas.width = canvas.parentElement.clientWidth;
+                canvas.height = canvas.parentElement.clientHeight;
+                const ctx = canvas.getContext('2d');
+                let animationFrameId;
+                let player = { x: canvas.width/2, y: canvas.height - 100, vx: 0, vy: 0, width: 30, height: 30 };
+                let platforms = [
+                    { x: canvas.width/2 - 50, y: canvas.height - 50, w: 100, type: 'solid' },
+                    { x: canvas.width/2 - 150, y: canvas.height - 150, w: 100, type: 'solid' },
+                    { x: canvas.width/2 + 50, y: canvas.height - 250, w: 100, type: 'solid' },
+                    { x: canvas.width/2 - 50, y: canvas.height - 350, w: 100, type: 'solid' },
+                ];
+                let lavaHeight = canvas.height;
+                let cameraY = 0;
+                let gameScore = 0;
+                let keys = {};
+                let framesOnSameHeight = 0;
+                let lastPlayerY = player.y;
+
+                const handleKeyDown = (e) => keys[e.key] = true;
+                const handleKeyUp = (e) => keys[e.key] = false;
+                window.addEventListener('keydown', handleKeyDown);
+                window.addEventListener('keyup', handleKeyUp);
+
+                const gameLoop = () => {
+                    if (keys['ArrowLeft']) player.vx = -7; else if (keys['ArrowRight']) player.vx = 7; else player.vx *= 0.8; 
+                    player.vy += 0.5; player.x += player.vx; player.y += player.vy;
+                    if (Math.abs(player.y - lastPlayerY) < 5) framesOnSameHeight++; else { framesOnSameHeight = 0; lastPlayerY = player.y; }
+                    if (player.x < -player.width) player.x = canvas.width; if (player.x > canvas.width) player.x = -player.width;
+
+                    if (player.vy > 0) {
+                        platforms.forEach(p => {
+                            if (player.x + player.width > p.x && player.x < p.x + p.w && player.y + player.height > p.y && player.y + player.height < p.y + 25) {
+                                player.vy = -16; if (p.type === 'unstable') p.y = 2000; 
+                            }
+                        });
+                    }
+
+                    const targetY = canvas.height * 0.45;
+                    if (player.y < targetY) {
+                        cameraY = targetY - player.y; player.y = targetY; platforms.forEach(p => p.y += cameraY);
+                        const speedBonus = Math.min(3.0, gameScore / 400); lavaHeight += (2.2 + speedBonus); 
+                        gameScore += Math.floor(cameraY); setScore(gameScore);
+                        if (platforms[platforms.length - 1].y > 90) { 
+                            let newX = Math.random() * (canvas.width - 100);
+                            platforms.push({ x: newX, y: -20, w: Math.max(40, 90 - (gameScore * 0.01)) + Math.random() * 40, type: Math.random() > 0.75 ? 'unstable' : 'solid' });
+                        }
+                        platforms = platforms.filter(p => p.y < canvas.height + 100);
+                    } else {
+                        let riseSpeed = 1.5 + (gameScore * 0.001); if (lavaHeight > canvas.height + 50) riseSpeed = 5.0; if(framesOnSameHeight > 180) riseSpeed = 4.0; lavaHeight -= riseSpeed; 
+                    }
+
+                    if (player.y > lavaHeight || player.y > canvas.height) { onEnd(gameScore); return; }
+
+                    ctx.fillStyle = '#291d18'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = '#dc2626'; ctx.fillRect(0, lavaHeight, canvas.width, canvas.height - lavaHeight);
+                    ctx.fillStyle = '#fca5a5'; ctx.fillRect(0, lavaHeight, canvas.width, 10); 
+                    platforms.forEach(p => { ctx.fillStyle = p.type === 'solid' ? '#57534e' : '#7f1d1d'; ctx.fillRect(p.x, p.y, p.w, 20); ctx.strokeStyle = '#000'; ctx.strokeRect(p.x, p.y, p.w, 20); });
+                    ctx.fillStyle = '#fbbf24'; ctx.fillRect(player.x, player.y, player.width, player.height);
+                    ctx.fillStyle = 'black'; ctx.fillRect(player.x + 5, player.y + 5, 20, 5); 
+                    animationFrameId = requestAnimationFrame(gameLoop);
+                };
+                gameLoop();
+                return () => { window.removeEventListener('keydown', handleKeyDown); window.removeEventListener('keyup', handleKeyUp); cancelAnimationFrame(animationFrameId); };
+            }, []);
+
+            return (
+                <div className="h-full flex flex-col bg-[#291d18] relative">
+                    <div className="absolute top-2 left-2 right-2 flex justify-between font-mono font-bold z-10 pointer-events-none">
+                        <span className="text-white text-xl drop-shadow-md">HEIGHT: {score}</span>
+                        <span className="text-red-400 text-xl drop-shadow-md">MAGMA RISING</span>
+                    </div>
+                    <div className="flex-grow relative">
+                        <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+                    </div>
+                    <div className="h-32 shrink-0 bg-[#1c100b] grid grid-cols-2 gap-4 p-4 md:hidden z-20">
+                        <button className="bg-red-900 rounded-xl border-b-8 border-red-950 active:border-0 active:translate-y-2 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowLeft'}))} onTouchEnd={() => window.dispatchEvent(new KeyboardEvent('keyup', {'key': 'ArrowLeft'}))}><Icon name="ArrowBigLeft" size={64}/></button>
+                        <button className="bg-red-900 rounded-xl border-b-8 border-red-950 active:border-0 active:translate-y-2 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowRight'}))} onTouchEnd={() => window.dispatchEvent(new KeyboardEvent('keyup', {'key': 'ArrowRight'}))}><Icon name="ArrowBigRight" size={64}/></button>
+                    </div>
+                </div>
+            );
+        }
+
+        function TectonicGame({ onEnd }) {
+            const canvasRef = useRef(null);
+            const [timer, setTimer] = useState(0);
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                canvas.width = canvas.parentElement.clientWidth;
+                canvas.height = canvas.parentElement.clientHeight;
+                const ctx = canvas.getContext('2d');
+                let animationFrameId;
+                let player = { x: canvas.width/2, y: canvas.height/2, s: 20 };
+                let walls = { left: 0, right: canvas.width };
+                let rocks = [];
+                let powerups = [];
+                let frame = 0;
+                let score = 0;
+                let keys = {};
+                const handleKeyDown = (e) => keys[e.key] = true;
+                const handleKeyUp = (e) => keys[e.key] = false;
+                window.addEventListener('keydown', handleKeyDown);
+                window.addEventListener('keyup', handleKeyUp);
+
+                const gameLoop = () => {
+                    frame++;
+                    score = Math.floor(frame / 10);
+                    setTimer(score);
+                    const speed = 4;
+                    if (keys['ArrowLeft']) player.x -= speed; if (keys['ArrowRight']) player.x += speed;
+                    if (keys['ArrowUp']) player.y -= speed; if (keys['ArrowDown']) player.y += speed;
+                    const crushSpeed = 0.6 + (frame * 0.0002); 
+                    walls.left += crushSpeed; walls.right -= crushSpeed;
+                    if (player.x < walls.left || player.x > walls.right) { onEnd(score); return; }
+
+                    const spawnRate = Math.max(15, 30 - Math.floor(frame / 500));
+                    if (frame % spawnRate === 0) rocks.push({ x: walls.left + Math.random() * (walls.right - walls.left), y: -20, r: 15, v: 4 + Math.random() * 2 });
+                    if (frame % 250 === 0) powerups.push({ x: walls.left + Math.random() * (walls.right - walls.left), y: 100 + Math.random() * (canvas.height - 200), r: 12 });
+
+                    rocks.forEach(r => r.y += r.v);
+                    rocks.forEach(r => { if(Math.hypot(player.x - r.x, player.y - r.y) < (player.s/2) + r.r - 4) onEnd(score); });
+                    for (let i = powerups.length - 1; i >= 0; i--) {
+                        const p = powerups[i];
+                        if (Math.hypot(player.x - p.x, player.y - p.y) < (player.s/2) + p.r) {
+                            walls.left = Math.max(0, walls.left - 80); walls.right = Math.min(canvas.width, walls.right + 80);
+                            powerups.splice(i, 1);
+                        }
+                    }
+
+                    ctx.fillStyle = '#0f0705'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = '#4c1d95'; ctx.fillRect(0, 0, walls.left, canvas.height); ctx.fillRect(walls.right, 0, canvas.width - walls.right, canvas.height);
+                    ctx.fillStyle = '#6d28d9'; for(let y=0; y<canvas.height; y+=50) { ctx.beginPath(); ctx.moveTo(walls.left, y); ctx.lineTo(walls.left - 20, y+25); ctx.lineTo(walls.left, y+50); ctx.fill(); ctx.beginPath(); ctx.moveTo(walls.right, y); ctx.lineTo(walls.right + 20, y+25); ctx.lineTo(walls.right, y+50); ctx.fill(); }
+                    ctx.fillStyle = '#a8a29e'; rocks.forEach(r => { ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI*2); ctx.fill(); });
+                    ctx.fillStyle = '#22d3ee'; powerups.forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill(); ctx.shadowBlur = 15; ctx.shadowColor = '#22d3ee'; }); ctx.shadowBlur = 0;
+                    ctx.fillStyle = '#d946ef'; ctx.fillRect(player.x - player.s/2, player.y - player.s/2, player.s, player.s);
+                    animationFrameId = requestAnimationFrame(gameLoop);
+                };
+                gameLoop();
+                return () => { window.removeEventListener('keydown', handleKeyDown); window.removeEventListener('keyup', handleKeyUp); cancelAnimationFrame(animationFrameId); };
+            }, []);
+
+            return (
+                <div className="h-full flex flex-col bg-[#291d18] relative">
+                    <div className="absolute top-2 left-2 right-2 flex justify-between font-mono font-bold z-10 pointer-events-none">
+                        <span className="text-white text-xl drop-shadow-md">TIME: {timer}</span>
+                        <span className="text-purple-400 text-xl drop-shadow-md">TECTONIC SQUEEZE</span>
+                    </div>
+                    <div className="flex-grow relative">
+                        <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+                    </div>
+                    <div className="h-48 shrink-0 bg-[#1c100b] grid grid-cols-3 gap-2 p-2 md:hidden z-20">
+                        <button className="bg-purple-900 rounded border-b-4 border-purple-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowLeft'}))} onTouchEnd={() => window.dispatchEvent(new KeyboardEvent('keyup', {'key': 'ArrowLeft'}))}><Icon name="ArrowBigLeft" size={48}/></button>
+                        <div className="grid grid-rows-2 gap-2">
+                            <button className="bg-purple-900 rounded border-b-4 border-purple-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowUp'}))} onTouchEnd={() => window.dispatchEvent(new KeyboardEvent('keyup', {'key': 'ArrowUp'}))}><Icon name="ArrowBigUp" size={48}/></button>
+                            <button className="bg-purple-900 rounded border-b-4 border-purple-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowDown'}))} onTouchEnd={() => window.dispatchEvent(new KeyboardEvent('keyup', {'key': 'ArrowDown'}))}><Icon name="ArrowBigDown" size={48}/></button>
+                        </div>
+                        <button className="bg-purple-900 rounded border-b-4 border-purple-950 active:border-0 active:translate-y-1 flex items-center justify-center" onTouchStart={() => window.dispatchEvent(new KeyboardEvent('keydown', {'key': 'ArrowRight'}))} onTouchEnd={() => window.dispatchEvent(new KeyboardEvent('keyup', {'key': 'ArrowRight'}))}><Icon name="ArrowBigRight" size={48}/></button>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
